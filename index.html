@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lista da Porta da Sessão</title>
+<script src="jszip.min.js"></script>
+<script src="docx.iife.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    font-family: 'DM Sans', system-ui, sans-serif;
+    background: #f0f2f5; min-height: 100vh;
+    display: flex; flex-direction: column; align-items: center;
+    padding: 40px 20px; color: #1a1a2e;
+  }
+  .container { width: 100%; max-width: 760px; }
+  h1 { font-size: 1.6rem; font-weight: 700; margin-bottom: 6px; letter-spacing: -0.02em; }
+  .subtitle { font-size: 0.85rem; color: #6b7280; margin-bottom: 32px; }
+
+  .drop-zone {
+    border: 2px dashed #c7cbd4; border-radius: 12px;
+    padding: 48px 24px; text-align: center; cursor: pointer;
+    transition: all 0.2s; background: #fff; position: relative;
+  }
+  .drop-zone:hover, .drop-zone.dragover { border-color: #3b5bdb; background: #f0f3ff; }
+  .drop-zone.has-file { border-color: #2b8a3e; background: #f0faf3; }
+  .drop-zone input[type="file"] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .drop-icon { font-size: 2.4rem; margin-bottom: 12px; }
+  .drop-text { font-size: 0.95rem; color: #6b7280; }
+  .drop-text strong { color: #3b5bdb; }
+  .file-name { font-size: 0.9rem; font-weight: 600; color: #2b8a3e; margin-top: 8px; }
+
+  .config-section {
+    background: #fff; border-radius: 12px; padding: 20px 24px; margin-top: 16px;
+  }
+  .config-section label {
+    font-size: 0.82rem; font-weight: 600; color: #4b5563;
+    text-transform: uppercase; letter-spacing: 0.04em; display: block; margin-bottom: 8px;
+  }
+  .config-row { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+  .config-row input[type="text"] {
+    flex: 1; min-width: 200px; padding: 10px 14px;
+    border: 1px solid #d1d5db; border-radius: 8px;
+    font-family: inherit; font-size: 0.9rem; outline: none; transition: border-color 0.15s;
+  }
+  .config-row input[type="text"]:focus { border-color: #3b5bdb; }
+
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 12px 28px; font-family: inherit; font-size: 0.95rem;
+    font-weight: 600; border: none; border-radius: 10px; cursor: pointer;
+    transition: all 0.15s; margin-top: 20px;
+  }
+  .btn-primary { background: #3b5bdb; color: #fff; }
+  .btn-primary:hover { background: #2b4ac7; }
+  .btn-primary:disabled { background: #c7cbd4; cursor: not-allowed; }
+  .btn-download { background: #2b8a3e; color: #fff; }
+  .btn-download:hover { background: #237032; }
+
+  .results {
+    background: #fff; border-radius: 12px; padding: 24px; margin-top: 20px; display: none;
+  }
+  .results.visible { display: block; }
+  .results h2 { font-size: 1.1rem; font-weight: 700; margin-bottom: 4px; }
+  .results .stats { font-size: 0.82rem; color: #6b7280; margin-bottom: 16px; }
+
+  .preview-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; margin-bottom: 16px; }
+  .preview-table th {
+    background: #d9e2f3; padding: 8px 10px; text-align: left; font-weight: 600;
+    border: 1px solid #bbb; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.03em;
+  }
+  .preview-table td {
+    padding: 6px 10px; border: 1px solid #ccc; vertical-align: top;
+    white-space: pre-line; word-break: break-all;
+  }
+  .preview-table tr:nth-child(even) td { background: #f8f9fb; }
+  .section-header-row td {
+    background: #eef1f6 !important; font-weight: 700;
+    text-align: center; font-size: 0.8rem; color: #1a1a2e;
+  }
+
+  .log {
+    margin-top: 12px; padding: 12px 16px; background: #fef9e7;
+    border-radius: 8px; font-size: 0.78rem; color: #92400e;
+    display: none; max-height: 200px; overflow-y: auto;
+  }
+  .log.visible { display: block; }
+  .log p { margin-bottom: 4px; }
+
+  .spinner {
+    display: inline-block; width: 18px; height: 18px;
+    border: 2.5px solid rgba(255,255,255,0.3); border-top-color: #fff;
+    border-radius: 50%; animation: spin 0.6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .lib-error {
+    color: #c0392b; font-weight: 600; padding: 20px;
+    text-align: center; line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>Lista da Porta da Sessão</h1>
+  <p class="subtitle">Envie o Word de sustentações orais → receba a tabela (Nº | Processo | Advogado)</p>
+
+  <div class="drop-zone" id="dropZone">
+    <input type="file" id="fileInput" accept=".docx">
+    <div class="drop-icon">📄</div>
+    <p class="drop-text">Arraste o <strong>.docx</strong> aqui ou clique para selecionar</p>
+    <p class="file-name" id="fileName"></p>
+  </div>
+
+  <div class="config-section">
+    <label>Cabeçalho do documento</label>
+    <div class="config-row">
+      <input type="text" id="inputTitulo" value="LISTA DE SUSTENTAÇÕES ORAIS" placeholder="Título">
+      <input type="text" id="inputSessao" value="" placeholder="Ex: Sessão de 30/06/2026 — 7ª Turma">
+    </div>
+  </div>
+
+  <button class="btn btn-primary" id="btnProcessar" disabled>Processar</button>
+
+  <div class="results" id="results">
+    <h2>Pré-visualização</h2>
+    <p class="stats" id="stats"></p>
+    <div style="overflow-x:auto;">
+      <table class="preview-table" id="previewTable"></table>
+    </div>
+    <div class="log" id="logBox"></div>
+    <button class="btn btn-download" id="btnDownload">⬇ Baixar .docx</button>
+  </div>
+</div>
+
+<script>
+// ─── LIB CHECK ───
+(function() {
+  const missing = [];
+  if (typeof JSZip === 'undefined') missing.push('jszip.min.js');
+  if (typeof docx === 'undefined') missing.push('docx.iife.js');
+  if (missing.length) {
+    document.getElementById('dropZone').innerHTML =
+      '<p class="lib-error">Bibliotecas não encontradas: ' + missing.join(', ') +
+      '<br><small>Coloque os arquivos na mesma pasta do HTML e recarregue.</small></p>';
+    document.getElementById('btnProcessar').disabled = true;
+    return;
+  }
+})();
+
+// ─── STATE ───
+let loadedFile = null;
+let parsedData = null;
+let generatedBlob = null;
+
+// ─── DOM ───
+const dropZone = document.getElementById('dropZone');
+const fileInput = document.getElementById('fileInput');
+const fileName = document.getElementById('fileName');
+const btnProcessar = document.getElementById('btnProcessar');
+const btnDownload = document.getElementById('btnDownload');
+const results = document.getElementById('results');
+const stats = document.getElementById('stats');
+const previewTable = document.getElementById('previewTable');
+const logBox = document.getElementById('logBox');
+const inputTitulo = document.getElementById('inputTitulo');
+const inputSessao = document.getElementById('inputSessao');
+
+// ─── FILE HANDLING ───
+dropZone.addEventListener('dragover', function(e) { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', function() { dropZone.classList.remove('dragover'); });
+dropZone.addEventListener('drop', function(e) {
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  if (e.dataTransfer.files.length) handleFile(e.dataTransfer.files[0]);
+});
+fileInput.addEventListener('change', function() { if (fileInput.files.length) handleFile(fileInput.files[0]); });
+
+function handleFile(file) {
+  if (!file.name.endsWith('.docx')) { alert('Selecione um arquivo .docx'); return; }
+  loadedFile = file;
+  fileName.textContent = '✓ ' + file.name;
+  dropZone.classList.add('has-file');
+  btnProcessar.disabled = false;
+  results.classList.remove('visible');
+
+  var dateMatch = file.name.match(/(\d{2})[_.\-](\d{2})[_.\-](\d{2,4})/);
+  if (dateMatch && !inputSessao.value) {
+    var d = dateMatch[1], m = dateMatch[2], y = dateMatch[3];
+    if (y.length === 2) y = '20' + y;
+    inputSessao.value = 'Sessão de ' + d + '/' + m + '/' + y + ' — 7ª Turma';
+  }
+}
+
+// ─── DOCX READER (JSZip) ───
+async function extractTextFromDocx(arrayBuffer) {
+  var zip = await JSZip.loadAsync(arrayBuffer);
+  var xmlFile = zip.file('word/document.xml');
+  if (!xmlFile) throw new Error('Arquivo .docx inválido (word/document.xml não encontrado)');
+  var xmlStr = await xmlFile.async('string');
+  var parser = new DOMParser();
+  var xmlDoc = parser.parseFromString(xmlStr, 'application/xml');
+
+  // Extract text paragraph by paragraph
+  var ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
+  var paragraphs = xmlDoc.getElementsByTagNameNS(ns, 'p');
+  var lines = [];
+
+  for (var i = 0; i < paragraphs.length; i++) {
+    var p = paragraphs[i];
+    var texts = p.getElementsByTagNameNS(ns, 't');
+    var line = '';
+    for (var j = 0; j < texts.length; j++) {
+      line += texts[j].textContent;
+    }
+    lines.push(line);
+  }
+
+  return lines.join('\n');
+}
+
+// ─── PARSER ───
+var PROC_RE = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/g;
+
+function parseText(rawText) {
+  var warnings = [];
+  var lines = rawText.split('\n');
+
+  var sectionIStart = -1, sectionIIStart = -1, participantesStart = -1;
+  for (var i = 0; i < lines.length; i++) {
+    var l = lines[i].replace(/\*/g, '').trim();
+    if (/^I\s*[–\-]\s*PEDIDOS?\s+DE\s+SUSTENTA/i.test(l)) sectionIStart = i;
+    else if (/^II\s*[–\-]\s*PEDIDOS?\s+DE\s+PREFER/i.test(l)) sectionIIStart = i;
+    else if (/PARTICIPANTES\s+DA\s+SESS/i.test(l)) participantesStart = i;
+  }
+
+  var endLine = participantesStart > 0 ? participantesStart : lines.length;
+  var sectionsConfig = [];
+
+  if (sectionIStart >= 0) {
+    var endI = sectionIIStart > 0 ? sectionIIStart : endLine;
+    sectionsConfig.push({ title: 'I – PEDIDOS DE SUSTENTAÇÃO ORAL', startLine: sectionIStart + 1, endLine: endI });
+  }
+  if (sectionIIStart >= 0) {
+    sectionsConfig.push({ title: 'II – PEDIDOS DE PREFERÊNCIA SEM SUSTENTAÇÃO ORAL', startLine: sectionIIStart + 1, endLine: endLine });
+  }
+  if (sectionsConfig.length === 0) {
+    sectionsConfig.push({ title: 'SUSTENTAÇÕES ORAIS', startLine: 0, endLine: lines.length });
+  }
+
+  var result = { sections: [] };
+
+  for (var s = 0; s < sectionsConfig.length; s++) {
+    var sec = sectionsConfig[s];
+    var sectionText = lines.slice(sec.startLine, sec.endLine).join('\n');
+    var blocks = sectionText.split(/_{5,}/);
+    var items = [];
+
+    for (var b = 0; b < blocks.length; b++) {
+      var trimmed = blocks[b].trim();
+      if (!trimmed) continue;
+      var clean = trimmed.replace(/\*/g, '').trim();
+      if (/^IMPEDIMENTO/i.test(clean)) continue;
+      if (/^PARTICIPANTES/i.test(clean)) continue;
+      if (!clean) continue;
+
+      var procMatches = [];
+      var m;
+      var procRe = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/g;
+      while ((m = procRe.exec(clean)) !== null) procMatches.push(m[0]);
+      if (procMatches.length === 0) continue;
+
+      var advNames = [];
+      var blockLines = clean.split('\n');
+      for (var k = 0; k < blockLines.length; k++) {
+        var lineTrim = blockLines[k].replace(/\*/g, '').trim();
+        if (/IMPEDIMENTO/i.test(lineTrim)) continue;
+        var advLine = lineTrim.match(/(?:^\d+\)\s*)?DR[A]?\.\s*(.+)/i);
+        if (advLine) {
+          var name = advLine[1].trim();
+          name = name.replace(/\s*[–\-]\s*(?:OAB.*|OB\/.*|Procurad.*|\d+[\-\.].*|NÃO\s+IDENT.*)$/i, '').trim();
+          name = name.replace(/\s*\(PRESENCIAL\).*$/i, '').trim();
+          name = name.replace(/\s*\(FAVORÁVEL.*$/i, '').trim();
+          name = name.replace(/\s*\*+\s*/g, '').trim();
+          name = name.replace(/\s*[–\-]\s*$/, '').trim();
+          if (name) advNames.push(name);
+        }
+      }
+
+      if (advNames.length === 0) {
+        warnings.push('Bloco sem advogado (processo ' + procMatches[0] + '). Inserido como "NÃO IDENTIFICADO".');
+        advNames.push('NÃO IDENTIFICADO');
+      }
+
+      items.push({ proc: procMatches.join('\n'), advs: advNames });
+    }
+
+    result.sections.push({ title: sec.title, items: items });
+  }
+
+  return { data: result, warnings: warnings };
+}
+
+// ─── PREVIEW ───
+function renderPreview(data) {
+  var html = '<thead><tr><th style="width:50px">Nº</th><th>Processo</th><th>Advogado(a)</th></tr></thead><tbody>';
+  var totalItems = 0;
+
+  for (var s = 0; s < data.sections.length; s++) {
+    var sec = data.sections[s];
+    html += '<tr class="section-header-row"><td colspan="3">' + sec.title + '</td></tr>';
+    for (var i = 0; i < sec.items.length; i++) {
+      var item = sec.items[i];
+      totalItems++;
+      html += '<tr>' +
+        '<td style="text-align:center">' + (i + 1) + '</td>' +
+        '<td>' + item.proc.replace(/\n/g, '<br>') + '</td>' +
+        '<td>' + item.advs.join('<br>') + '</td>' +
+        '</tr>';
+    }
+  }
+
+  html += '</tbody>';
+  previewTable.innerHTML = html;
+  stats.textContent = totalItems + ' processos encontrados em ' + data.sections.length + ' seção(ões)';
+}
+
+// ─── DOCX GENERATION ───
+function generateDocx(data) {
+  var Document = docx.Document;
+  var Packer = docx.Packer;
+  var Paragraph = docx.Paragraph;
+  var TextRun = docx.TextRun;
+  var Table = docx.Table;
+  var TableRow = docx.TableRow;
+  var TableCell = docx.TableCell;
+  var AlignmentType = docx.AlignmentType;
+  var BorderStyle = docx.BorderStyle;
+  var WidthType = docx.WidthType;
+  var ShadingType = docx.ShadingType;
+
+  var border = { style: BorderStyle.SINGLE, size: 1, color: "000000" };
+  var borders = { top: border, bottom: border, left: border, right: border };
+  var cellMargins = { top: 40, bottom: 40, left: 80, right: 80 };
+
+  function makeTextRuns(lines) {
+    var runs = [];
+    for (var i = 0; i < lines.length; i++) {
+      if (i > 0) runs.push(new TextRun({ break: 1, text: "" }));
+      runs.push(new TextRun({ text: lines[i], font: "Arial", size: 20 }));
+    }
+    return runs;
+  }
+
+  function headerCell(text, width) {
+    return new TableCell({
+      borders: borders,
+      width: { size: width, type: WidthType.DXA },
+      shading: { fill: "D9E2F3", type: ShadingType.CLEAR },
+      margins: cellMargins,
+      verticalAlign: "center",
+      children: [new Paragraph({
+        alignment: AlignmentType.CENTER,
+        children: [new TextRun({ text: text, bold: true, font: "Arial", size: 20 })]
+      })]
+    });
+  }
+
+  function dataRow(num, proc, advs) {
+    var procLines = proc.split("\n");
+    return new TableRow({
+      children: [
+        new TableCell({
+          borders: borders, width: { size: 800, type: WidthType.DXA }, margins: cellMargins,
+          verticalAlign: "center",
+          children: [new Paragraph({
+            alignment: AlignmentType.CENTER,
+            children: [new TextRun({ text: String(num), font: "Arial", size: 20 })]
+          })]
+        }),
+        new TableCell({
+          borders: borders, width: { size: 4200, type: WidthType.DXA }, margins: cellMargins,
+          children: [new Paragraph({ children: makeTextRuns(procLines) })]
+        }),
+        new TableCell({
+          borders: borders, width: { size: 4360, type: WidthType.DXA }, margins: cellMargins,
+          children: [new Paragraph({ children: makeTextRuns(advs) })]
+        }),
+      ]
+    });
+  }
+
+  function buildTable(items) {
+    var rows = [
+      new TableRow({ children: [
+        headerCell("Nº", 800),
+        headerCell("PROCESSO", 4200),
+        headerCell("ADVOGADO(A)", 4360),
+      ]})
+    ];
+    for (var i = 0; i < items.length; i++) {
+      rows.push(dataRow(i + 1, items[i].proc, items[i].advs));
+    }
+    return new Table({
+      width: { size: 9360, type: WidthType.DXA },
+      columnWidths: [800, 4200, 4360],
+      rows: rows
+    });
+  }
+
+  var children = [];
+
+  var titulo = inputTitulo.value.trim() || 'LISTA DE SUSTENTAÇÕES ORAIS';
+  children.push(new Paragraph({
+    alignment: AlignmentType.CENTER,
+    spacing: { after: 100 },
+    children: [new TextRun({ text: titulo, bold: true, font: "Arial", size: 24 })]
+  }));
+
+  var sessao = inputSessao.value.trim();
+  if (sessao) {
+    children.push(new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 300 },
+      children: [new TextRun({ text: sessao, font: "Arial", size: 20 })]
+    }));
+  }
+
+  for (var s = 0; s < data.sections.length; s++) {
+    var sec = data.sections[s];
+    children.push(new Paragraph({
+      spacing: { before: 300, after: 200 },
+      children: [new TextRun({ text: sec.title, bold: true, font: "Arial", size: 22 })]
+    }));
+    children.push(buildTable(sec.items));
+  }
+
+  var doc = new Document({
+    styles: { default: { document: { run: { font: "Arial", size: 20 } } } },
+    sections: [{
+      properties: {
+        page: {
+          size: { width: 12240, height: 15840 },
+          margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 }
+        }
+      },
+      children: children
+    }]
+  });
+
+  return Packer.toBlob(doc);
+}
+
+// ─── DOWNLOAD (no FileSaver needed) ───
+function downloadBlob(blob, filename) {
+  var url = URL.createObjectURL(blob);
+  var a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function() { URL.revokeObjectURL(url); }, 1000);
+}
+
+// ─── MAIN FLOW ───
+btnProcessar.addEventListener('click', async function() {
+  if (!loadedFile) return;
+
+  btnProcessar.disabled = true;
+  btnProcessar.innerHTML = '<span class="spinner"></span> Processando...';
+  logBox.innerHTML = '';
+  logBox.classList.remove('visible');
+
+  try {
+    var arrayBuffer = await loadedFile.arrayBuffer();
+    var rawText = await extractTextFromDocx(arrayBuffer);
+
+    var parsed = parseText(rawText);
+    parsedData = parsed.data;
+
+    if (parsed.warnings.length) {
+      logBox.innerHTML = parsed.warnings.map(function(w) { return '<p>⚠ ' + w + '</p>'; }).join('');
+      logBox.classList.add('visible');
+    }
+
+    renderPreview(parsedData);
+
+    generatedBlob = await generateDocx(parsedData);
+    results.classList.add('visible');
+  } catch (err) {
+    alert('Erro ao processar: ' + err.message);
+    console.error(err);
+  } finally {
+    btnProcessar.disabled = false;
+    btnProcessar.textContent = 'Processar';
+  }
+});
+
+btnDownload.addEventListener('click', function() {
+  if (!generatedBlob) return;
+  var baseName = loadedFile.name.replace(/\.docx$/i, '');
+  downloadBlob(generatedBlob, baseName + '_LISTA_PORTA.docx');
+});
+</script>
+</body>
+</html>
