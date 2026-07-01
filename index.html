@@ -4,8 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Lista da Porta da Sessão</title>
-<script src="jszip.min.js"></script>
-<script src="docx.iife.js"></script>
+<script src="jszip_min.js"></script>
+<script src="docx_iife.js"></script>
 <style>
   @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&display=swap');
   * { margin: 0; padding: 0; box-sizing: border-box; }
@@ -120,6 +120,8 @@
       <input type="text" id="inputTitulo" value="LISTA DE SUSTENTAÇÕES ORAIS" placeholder="Título">
       <input type="text" id="inputSessao" value="" placeholder="Ex: Sessão de 30/06/2026 — 7ª Turma">
     </div>
+    <label style="margin-top:16px">Mensagem no topo do documento</label>
+    <textarea id="inputMensagem" rows="3" style="width:100%;padding:10px 14px;border:1px solid #d1d5db;border-radius:8px;font-family:inherit;font-size:0.85rem;resize:vertical;outline:none;">Localize seu nome e verifique a sua posição na ordem da lista de sustentação oral abaixo. Após, dirija-se ao secretário para confirmar vossa presença, informando a ordem sequencial identificada.</textarea>
   </div>
 
   <button class="btn btn-primary" id="btnProcessar" disabled>Processar</button>
@@ -139,8 +141,8 @@
 // ─── LIB CHECK ───
 (function() {
   const missing = [];
-  if (typeof JSZip === 'undefined') missing.push('jszip.min.js');
-  if (typeof docx === 'undefined') missing.push('docx.iife.js');
+  if (typeof JSZip === 'undefined') missing.push('jszip_min.js');
+  if (typeof docx === 'undefined') missing.push('docx_iife.js');
   if (missing.length) {
     document.getElementById('dropZone').innerHTML =
       '<p class="lib-error">Bibliotecas não encontradas: ' + missing.join(', ') +
@@ -424,6 +426,15 @@ function generateDocx(data) {
       alignment: AlignmentType.CENTER,
       spacing: { after: 300 },
       children: [new TextRun({ text: sessao, font: "Arial", size: 20 })]
+    }));
+  }
+
+  var mensagem = document.getElementById('inputMensagem').value.trim();
+  if (mensagem) {
+    children.push(new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { before: 200, after: 300 },
+      children: [new TextRun({ text: mensagem, bold: true, underline: { type: "single" }, font: "Arial", size: 20 })]
     }));
   }
 
