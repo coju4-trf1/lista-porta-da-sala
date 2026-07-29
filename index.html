@@ -89,6 +89,15 @@
   .log.visible { display: block; }
   .log p { margin-bottom: 4px; }
 
+  .alert-seq {
+    display: none; padding: 12px 16px; background: #fef2f2;
+    border: 1px solid #fca5a5; border-radius: 8px;
+    font-size: 0.82rem; color: #991b1b; font-weight: 600;
+    margin-bottom: 12px;
+  }
+  .alert-seq.visible { display: block; }
+  .alert-seq p { margin-bottom: 4px; }
+
   .spinner {
     display: inline-block; width: 18px; height: 18px;
     border: 2.5px solid rgba(255,255,255,0.3); border-top-color: #fff;
@@ -129,6 +138,7 @@
   <div class="results" id="results">
     <h2>Pré-visualização</h2>
     <p class="stats" id="stats"></p>
+    <div class="alert-seq" id="alertSeq"></div>
     <div style="overflow-x:auto;">
       <table class="preview-table" id="previewTable"></table>
     </div>
@@ -201,20 +211,18 @@ async function extractTextFromDocx(arrayBuffer) {
   var xmlFile = zip.file('word/document.xml');
   if (!xmlFile) throw new Error('Arquivo .docx inválido (word/document.xml não encontrado)');
   var xmlStr = await xmlFile.async('string');
-  var parser = new DOMParser();
-  var xmlDoc = parser.parseFromString(xmlStr, 'application/xml');
 
-  // Extract text paragraph by paragraph
-  var ns = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-  var paragraphs = xmlDoc.getElementsByTagNameNS(ns, 'p');
+  // Extração via regex — mais robusto que DOMParser com namespaces do Word
   var lines = [];
-
-  for (var i = 0; i < paragraphs.length; i++) {
-    var p = paragraphs[i];
-    var texts = p.getElementsByTagNameNS(ns, 't');
+  var paraRegex = /<w:p[\s>][\s\S]*?<\/w:p>/g;
+  var paraMatch;
+  while ((paraMatch = paraRegex.exec(xmlStr)) !== null) {
+    var paraXml = paraMatch[0];
+    var textRegex = /<w:t[^>]*>([^<]*)<\/w:t>/g;
+    var textMatch;
     var line = '';
-    for (var j = 0; j < texts.length; j++) {
-      line += texts[j].textContent;
+    while ((textMatch = textRegex.exec(paraXml)) !== null) {
+      line += textMatch[1];
     }
     lines.push(line);
   }
@@ -225,8 +233,28 @@ async function extractTextFromDocx(arrayBuffer) {
 // ─── PARSER ───
 var PROC_RE = /\d{7}-\d{2}\.\d{4}\.\d\.\d{2}\.\d{4}/g;
 
+function extractOriginalNumber(cleanBlock) {
+  var blockLines = cleanBlock.split('\n');
+  // Caso 1: primeira linha não-vazia começa com "N. EXM" ou "N. SR"
+  for (var i = 0; i < Math.min(blockLines.length, 5); i++) {
+    var line = blockLines[i].trim();
+    if (!line) continue;
+    var match = line.match(/^(\d+)\.\s+(?:EXM|SR)/i);
+    if (match) return parseInt(match[1]);
+    break;
+  }
+  // Caso 2: sub-itens "N.M APELAÇÃO/MANDADO/AÇÃO/AGRAVO/EMBARG/REMESSA"
+  for (var j = 0; j < blockLines.length; j++) {
+    var line2 = blockLines[j].trim();
+    var subMatch = line2.match(/^(\d+)\.\d+\s+(?:APELA|MANDADO|AÇÃO|REMESSA|AGRAVO|EMBARG)/i);
+    if (subMatch) return parseInt(subMatch[1]);
+  }
+  return null;
+}
+
 function parseText(rawText) {
   var warnings = [];
+  var seqWarnings = [];
   var lines = rawText.split('\n');
 
   var sectionIStart = -1, sectionIIStart = -1, participantesStart = -1;
@@ -295,13 +323,43 @@ function parseText(rawText) {
         advNames.push('NÃO IDENTIFICADO');
       }
 
-      items.push({ proc: procMatches.join('\n'), advs: advNames });
+      items.push({ proc: procMatches.join('\n'), advs: advNames, origNum: extractOriginalNumber(clean) });
+    }
+
+    // ─── VALIDAÇÃO DE SEQUÊNCIA ORIGINAL ───
+    var origNums = items.map(function(it) { return it.origNum; }).filter(function(n) { return n !== null; });
+    if (origNums.length > 0) {
+      // Duplicados
+      var counts = {};
+      for (var d = 0; d < origNums.length; d++) {
+        counts[origNums[d]] = (counts[origNums[d]] || 0) + 1;
+      }
+      for (var num in counts) {
+        if (counts[num] > 1) {
+          seqWarnings.push('[' + sec.title.split('–')[0].trim() + '] Número duplicado no documento original: item ' + num + ' aparece ' + counts[num] + ' vezes.');
+        }
+      }
+      // Saltos
+      var unique = [];
+      var seen = {};
+      for (var u = 0; u < origNums.length; u++) {
+        if (!seen[origNums[u]]) { unique.push(origNums[u]); seen[origNums[u]] = true; }
+      }
+      unique.sort(function(a, b) { return a - b; });
+      for (var g = 1; g < unique.length; g++) {
+        var expected = unique[g - 1] + 1;
+        if (unique[g] !== expected) {
+          var saltados = [];
+          for (var x = expected; x < unique[g]; x++) saltados.push(x);
+          seqWarnings.push('[' + sec.title.split('–')[0].trim() + '] Numeração saltada: do item ' + unique[g - 1] + ' para ' + unique[g] + ' (faltando: ' + saltados.join(', ') + ').');
+        }
+      }
     }
 
     result.sections.push({ title: sec.title, items: items });
   }
 
-  return { data: result, warnings: warnings };
+  return { data: result, warnings: warnings, seqWarnings: seqWarnings };
 }
 
 // ─── PREVIEW ───
@@ -483,6 +541,9 @@ btnProcessar.addEventListener('click', async function() {
   btnProcessar.innerHTML = '<span class="spinner"></span> Processando...';
   logBox.innerHTML = '';
   logBox.classList.remove('visible');
+  var alertSeq = document.getElementById('alertSeq');
+  alertSeq.innerHTML = '';
+  alertSeq.classList.remove('visible');
 
   try {
     var arrayBuffer = await loadedFile.arrayBuffer();
@@ -490,6 +551,11 @@ btnProcessar.addEventListener('click', async function() {
 
     var parsed = parseText(rawText);
     parsedData = parsed.data;
+
+    if (parsed.seqWarnings.length) {
+      alertSeq.innerHTML = parsed.seqWarnings.map(function(w) { return '<p>⚠ ' + w + '</p>'; }).join('');
+      alertSeq.classList.add('visible');
+    }
 
     if (parsed.warnings.length) {
       logBox.innerHTML = parsed.warnings.map(function(w) { return '<p>⚠ ' + w + '</p>'; }).join('');
